@@ -1,0 +1,32 @@
+/* CHIM - Promise Engine page styles. The page sits inside chim's page shell, so it styles only its own block. */
+.cpe { --cpe-line: rgba(127, 127, 127, 0.35); --cpe-accent: #c8963e; --cpe-ok: #7aa35f; --cpe-bad: #d76b5a; max-width: 980px; }
+.cpe section { border: 1px solid var(--cpe-line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.cpe h2 { font-size: 16px; margin: 0 0 12px; }
+.cpe table { border-collapse: collapse; width: 100%; }
+.cpe td, .cpe th { padding: 6px 5px; border-bottom: 1px solid var(--cpe-line); vertical-align: top; text-align: left; }
+.cpe th { opacity: 0.75; font-weight: 600; font-size: 13px; }
+.cpe-kv td:first-child { opacity: 0.75; width: 40%; }
+.cpe-sub, .cpe-hint, .cpe-muted { opacity: 0.75; }
+.cpe-hint { font-size: 13px; margin: 6px 0; }
+.cpe-msg { padding: 10px 12px; border-radius: 6px; margin-bottom: 16px; }
+.cpe-ok { border: 1px solid var(--cpe-ok); }
+.cpe-err { border: 1px solid var(--cpe-bad); }
+.cpe-inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+.cpe-inline form { display: inline; }
+.cpe button, .cpe-button { background: var(--cpe-accent); color: #16120b; border: 0; border-radius: 6px; padding: 7px 13px; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
+.cpe .cpe-secondary { background: transparent; border: 1px solid var(--cpe-line); color: inherit; font-weight: 500; }
+.cpe .cpe-small { padding: 3px 9px; font-size: 13px; }
+.cpe label { display: block; margin: 6px 0; }
+.cpe-inline label { display: inline; margin: 0; }
+.cpe input:not([type]), .cpe input[type=text] { width: 100%; padding: 5px; }
+.cpe-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.cpe-tab { padding: 6px 12px; border: 1px solid var(--cpe-line); border-radius: 999px; color: inherit; text-decoration: none; font-size: 14px; }
+.cpe-tab.cpe-sel { background: var(--cpe-accent); color: #16120b; border-color: var(--cpe-accent); font-weight: 600; }
+.cpe-badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--cpe-line); margin-left: 4px; }
+.cpe-st-open { color: var(--cpe-accent); } .cpe-st-kept { color: var(--cpe-ok); } .cpe-st-offered { color: #9fb6d6; }
+.cpe-quote { opacity: 0.75; font-size: 13px; font-style: italic; }
+.cpe-nowrap { white-space: nowrap; }
+.cpe details summary { cursor: pointer; opacity: 0.75; font-size: 13px; }
+.cpe-log { border: 1px solid var(--cpe-line); border-radius: 6px; padding: 8px; max-height: 380px; overflow: auto; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.cpe-log .cpe-warn { color: #e3b65c; } .cpe-log .cpe-error { color: var(--cpe-bad); } .cpe-log .cpe-debug { opacity: 0.6; }
+@media (max-width: 640px) { .cpe td, .cpe th { font-size: 13px; } }

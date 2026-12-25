@@ -1,0 +1,130 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Dwemer-Dynamics/CHIM/dev/client/docs/plugins/plugin.schema.json",
+  "id": "chim-promise-engine",
+  "name": "CHIM - Promise Engine",
+  "version": "0.5.0",
+  "description": "Followers take the initiative, propose plans and remember the promises you make them. Kept promises get a reaction in game.",
+  "authors": [{"name": "Marcius3d", "url": "https://github.com/Marcius3d"}],
+  "license": "MIT",
+  "homepage": "https://github.com/Marcius3d/chim_promise_engine",
+
+  "api": "^1.0",
+
+  "entry": "ChimPromiseEngine\\PromiseEnginePlugin",
+  "autoload": {"psr-4": {"ChimPromiseEngine\\": "src/"}},
+
+  "hooks": [
+    "dialogue.unprompted.decide",
+    "game.event.received",
+    "game.event.recorded",
+    "dialogue.reply.completed",
+    "plugin.turn.completed",
+    "save.loaded",
+    "playthrough.deleted"
+  ],
+
+  "settings": {
+    "initiative_chance": {
+      "type": "integer", "default": 30, "min": 0, "max": 100, "step": 1,
+      "label": "Initiative Chance (%)",
+      "description": "Of CHIM's quiet moments, how many a follower uses to speak up on their own. Silence is intentional, so keep it low.",
+      "group": "Initiatives"
+    },
+    "global_cooldown_minutes": {
+      "type": "integer", "default": 6, "min": 0, "max": 1440, "step": 1,
+      "label": "Cooldown For Any Follower (Real Minutes)",
+      "description": "Real minutes between two initiatives of any follower.",
+      "group": "Initiatives"
+    },
+    "npc_cooldown_minutes": {
+      "type": "integer", "default": 20, "min": 0, "max": 1440, "step": 1,
+      "label": "Cooldown For The Same Follower (Real Minutes)",
+      "description": "Initiatives are spread across the party: the follower who spoke up longest ago goes first.",
+      "group": "Initiatives"
+    },
+    "quiet_after_combat_seconds": {
+      "type": "integer", "default": 90, "min": 0, "max": 3600, "step": 1,
+      "label": "Quiet After Combat (Seconds)",
+      "description": "No initiatives during or right after a fight.",
+      "group": "Initiatives"
+    },
+
+    "weight_aspiration": {
+      "type": "integer", "default": 30, "min": 0, "max": 100, "step": 1,
+      "label": "Aspiration Weight",
+      "description": "A personal wish, and an invitation to do it together. Each kind's share is its weight divided by the sum of all weights; 0 means never.",
+      "group": "What Followers Bring Up"
+    },
+    "weight_activity": {
+      "type": "integer", "default": 25, "min": 0, "max": 100, "step": 1,
+      "label": "Activity Weight",
+      "description": "Something to do together soon, somewhere near.",
+      "group": "What Followers Bring Up"
+    },
+    "weight_grudge": {
+      "type": "integer", "default": 10, "min": 0, "max": 100, "step": 1,
+      "label": "Grudge Weight",
+      "description": "A named person they want dead, and a request for your help.",
+      "group": "What Followers Bring Up"
+    },
+    "weight_relationship": {
+      "type": "integer", "default": 20, "min": 0, "max": 100, "step": 1,
+      "label": "Relationship Weight",
+      "description": "A personal thought about you or a companion. Just talk, no proposal.",
+      "group": "What Followers Bring Up"
+    },
+    "weight_curiosity": {
+      "type": "integer", "default": 15, "min": 0, "max": 100, "step": 1,
+      "label": "Curiosity Weight",
+      "description": "Something here that catches their interest. Just talk, no proposal.",
+      "group": "What Followers Bring Up"
+    },
+
+    "offer_expiry_minutes": {
+      "type": "integer", "default": 5, "min": 1, "max": 120, "step": 1,
+      "label": "Time To Answer A Proposal (Real Minutes)",
+      "description": "After this, the proposal is dropped. Your next two lines are checked.",
+      "group": "Promises"
+    },
+    "promise_expiry_days": {
+      "type": "integer", "default": 30, "min": 0, "max": 3650, "step": 1,
+      "label": "Forget Open Promises After (Game Days)",
+      "description": "An open promise older than this is quietly forgotten. 0 means never.",
+      "group": "Promises"
+    },
+    "max_open_per_npc": {
+      "type": "integer", "default": 3, "min": 0, "max": 50, "step": 1,
+      "label": "Open Promises Per Follower",
+      "description": "With this many open promises, the follower stops proposing new ones.",
+      "group": "Promises"
+    },
+    "check_connector": {
+      "type": "llm_connector", "default": 0,
+      "label": "Agreement Check Model",
+      "description": "The model that reads your answer to a proposal and decides whether you agreed. Global uses CHIM's dialogue connector.",
+      "group": "Promises"
+    },
+    "notify_remember": {
+      "type": "boolean", "default": true,
+      "label": "Show Will Remember This",
+      "description": "Shows \"<Follower> will remember this.\" in game when you agree.",
+      "group": "Promises"
+    },
+    "notify_kept": {
+      "type": "boolean", "default": true,
+      "label": "Show Promise Kept",
+      "description": "Shows \"Promise kept: ...\" in game, and \"Promise can no longer be kept: ...\" when someone else kills the target.",
+      "group": "Promises"
+    },
+
+    "debug": {
+      "type": "boolean", "default": false,
+      "label": "Debug Log",
+      "description": "Writes every decision (skipped, cooldown, roll) to the log on the plugin page.",
+      "group": "Diagnostics"
+    }
+  },
+
+  "page": {"title": "Promise Engine", "url": "web/index.php", "icon": "🤝"},
+  "npc_tab": {"title": "Promises", "url": "web/npc.php", "icon": "🤝"}
+}
