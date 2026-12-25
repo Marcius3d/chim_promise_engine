@@ -15,6 +15,7 @@
 
   "hooks": [
     "dialogue.unprompted.decide",
+    "game.event.received",
     "game.event.recorded",
     "dialogue.reply.completed",
     "save.loaded",

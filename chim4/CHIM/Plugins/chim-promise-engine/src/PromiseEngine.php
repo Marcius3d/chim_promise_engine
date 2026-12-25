@@ -11,6 +11,7 @@ namespace ChimPromiseEngine;
 
 use Chim\Lib\Logger;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\GameEventPayload;
 use Chim\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
 use Chim\Managers\PluginManager\Api\Payload\SaveEvent;
 use Chim\Managers\PluginManager\Api\Payload\UnpromptedDecisionPayload;
@@ -31,7 +32,7 @@ final class PromiseEngine
     public const AVOID_MAX = 8;
     public const LOG_KEEP = 2000;
     /** npc.action / player.action actions that count as combat for "quiet after combat". */
-    private const COMBAT_ACTIONS = ['combat_start', 'combat_end', 'killed', 'died'];
+    private const COMBAT_ACTIONS = ['combat_start', 'combat_end', 'bleedout', 'killed', 'died'];
     private const STATS = ['initiatives', 'offers', 'agreed', 'declined', 'kept', 'moot'];
 
     public function __construct(private readonly PluginContext $context)
@@ -345,6 +346,13 @@ final class PromiseEngine
         $this->expireOffers($pt);
         $this->lapseOld($pt, $idle->gamets);
 
+        // A follower who joined while the player was already at the promised place: like CHIM (Legacy)'s bored check.
+        $here = $this->context->core()->world()->location();
+        if ($here !== null && $this->checkArrival($pt, self::locationParts([$here['name'] ?? '', $here['parentName'] ?? '', $here['town'] ?? '',
+            $here['hold'] ?? '', $here['holdName'] ?? '']), $idle->gamets) > 0) {
+            return $idle->skip('promise_engine');
+        }
+
         // 1) A kept promise whose reaction could not be started yet: the follower reacts now.
         if ($now - (int)$state['last_initiative_ts'] >= 60) {
             foreach ($this->all('SELECT id, npc, npc_id, title, place, target, kind, close_reason, resolved_gamets FROM ' . $this->table('promises')
@@ -520,8 +528,27 @@ final class PromiseEngine
     }
 
     // ---------------------------------------------------------------------------------------
-    // Game events (game.event.recorded, deferred): arrival, deaths, combat and the player's answer
+    // Game events: combat as it arrives (game.event.received), then arrival, deaths and the player's
+    // answer once stored (game.event.recorded, deferred)
     // ---------------------------------------------------------------------------------------
+
+    /**
+     * Starts the "quiet after combat" clock the moment the game sends a combat event. The deferred
+     * game.event.recorded can run seconds to minutes later, which would start the clock late.
+     */
+    public function onEventReceived(GameEventPayload $received): GameEventPayload
+    {
+        $event = $received->event;
+        $type = $event['event_type'] ?? null;
+        if (($type === 'npc.action' || $type === 'player.action') && in_array($event['payload']['action'] ?? null, self::COMBAT_ACTIONS, true)) {
+            try {
+                $this->setState(['last_combat_ts' => time()]);
+            } catch (Throwable $e) {
+                // Never hold up or refuse a game event.
+            }
+        }
+        return $received;
+    }
 
     public function onEvent(GameEventRecordedEvent $event): void
     {
@@ -535,9 +562,6 @@ final class PromiseEngine
         }
         if ($event->eventType === 'npc.action' || $event->eventType === 'player.action') {
             $action = (string)($event->payload['action'] ?? '');
-            if (in_array($action, self::COMBAT_ACTIONS, true)) {
-                $this->setState(['last_combat_ts' => time()]);
-            }
             if ($action === 'killed' || $action === 'died') {
                 $this->onDeath($event, $action);
             }
@@ -918,6 +942,8 @@ final class PromiseEngine
     /**
      * Promises made after the loaded moment are deleted, promises kept after it are open again,
      * initiatives from then on are hidden and deaths from then on are forgotten.
+     * "After" is gamets > the save's, as CHIM itself discards (core_context_event and the rest): what happened at
+     * exactly the save's game time is in the save. CHIM (Legacy) used >= with its own rollback.
      */
     public function onSaveLoaded(SaveEvent $save): int
     {

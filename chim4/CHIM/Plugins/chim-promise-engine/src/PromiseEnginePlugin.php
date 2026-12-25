@@ -5,6 +5,7 @@
  * Where the CHIM (Legacy) hooks went:
  * - preprocessing.php "bored"            -> dialogue.unprompted.decide (kind idle): skip CHIM's idle line, start a short turn
  * - preprocessing.php location / death  -> game.event.recorded (location, npc.action / player.action killed or died)
+ * - eventlog combat rows (quiet after combat) -> game.event.received (combat npc.action / player.action, as it arrives)
  * - postrequest.php after the follower  -> dialogue.reply.completed (the turn id of the initiative or reaction)
  * - postrequest.php after the player    -> game.event.recorded (dialogue, the player as speaker)
  * - preprocessing.php init / playerdied -> save.loaded
@@ -17,6 +18,7 @@ namespace ChimPromiseEngine;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\ApiResponse;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\GameEventPayload;
 use Chim\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughDeletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\SaveEvent;
@@ -33,6 +35,7 @@ final class PromiseEnginePlugin implements PluginInterface
         $context = $registrar->context();
 
         $registrar->filter(Hooks::DIALOGUE_UNPROMPTED_DECIDE, fn (UnpromptedDecisionPayload $idle): UnpromptedDecisionPayload => $engine->onIdle($idle));
+        $registrar->filter(Hooks::GAME_EVENT_RECEIVED, fn (GameEventPayload $received): GameEventPayload => $engine->onEventReceived($received));
         $registrar->on(Hooks::GAME_EVENT_RECORDED, fn (GameEventRecordedEvent $event) => $engine->onEvent($event));
         $registrar->on(Hooks::DIALOGUE_REPLY_COMPLETED, fn (DialogueReplyCompletedEvent $reply) => $engine->onReplyCompleted($reply));
         $registrar->on(Hooks::SAVE_LOADED, fn (SaveEvent $save) => $engine->onSaveLoaded($save));

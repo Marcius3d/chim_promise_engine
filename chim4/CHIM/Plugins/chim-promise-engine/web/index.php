@@ -4,11 +4,14 @@
  *
  * Port of the CHIM (Legacy) index.php without its settings form: CHIM draws the manifest settings on Server Plugins
  * and in the in-game Plugins window. chim runs this file with $web (PluginWebRequest) and $context, inside its page
- * shell. ?download=1 answers the diagnostic file as plain text instead.
+ * shell. ?download=1 answers the diagnostic file as plain text instead. The page's forms are sent as JSON with
+ * X-Chim-Request: chim-promise-engine and checked with CHIM's SameOriginRequest, so they work from any machine
+ * that reaches the server and no other web site can send them.
  */
 declare(strict_types=1);
 
 use ChimPromiseEngine\PromiseEngine;
+use Chim\Lib\SameOriginRequest;
 use Chim\Managers\PluginManager\Api\PluginContext;
 use Chim\Managers\PluginManager\Api\PluginWebRequest;
 
@@ -26,18 +29,18 @@ if (($query['download'] ?? '') === '1') {
     return;
 }
 
-$message = '';
-$error = '';
 if ($web->method() === 'POST') {
-    // A form of this page only: the browser's Origin (or Referer) must be this server. Works from any machine.
-    $server = $web->request->getServerParams();
-    $from = parse_url((string)($server['HTTP_ORIGIN'] ?? $server['HTTP_REFERER'] ?? ''));
-    $fromHost = is_array($from) ? ($from['host'] ?? '') . (isset($from['port']) ? ':' . $from['port'] : '') : '';
-    $post = (array)$web->request->getParsedBody();
+    // A form of this page only (the script at the end sends it): JSON answer {message} or {error}, never framed.
+    $post = json_decode((string)$web->request->getBody(), true);
+    header('Content-Type: application/json; charset=utf-8');
+    if (!is_array($post) || !SameOriginRequest::check($web->request->getServerParams(), 'chim-promise-engine')) {
+        http_response_code(403);
+        echo json_encode(['error' => 'This form can only be sent from this page.']);
+        return;
+    }
     $action = (string)($post['action'] ?? '');
-    if ($fromHost === '' || strcasecmp($fromHost, (string)($server['HTTP_HOST'] ?? '')) !== 0) {
-        $error = 'This form can only be sent from this page.';
-    } elseif ($action === 'reset_cooldown') {
+    $message = '';
+    if ($action === 'reset_cooldown') {
         $engine->resetCooldowns();
         $message = 'Cooldowns reset. The next quiet moment can be used right away.';
     } elseif ($action === 'clear_log') {
@@ -46,6 +49,8 @@ if ($web->method() === 'POST') {
     } elseif (in_array($action, ['mark_kept', 'reopen', 'cancel', 'delete', 'edit'], true)) {
         $message = $engine->editPromise($action, (int)($post['id'] ?? 0), $post);
     }
+    echo json_encode(['message' => $message]);
+    return;
 }
 
 $playthroughs = $engine->playthroughs();
@@ -56,6 +61,8 @@ if (!isset($playthroughs[$selected])) {
 }
 $showCompleted = ($query['completed'] ?? '') === '1';
 $showFailed = ($query['failed'] ?? '') === '1';
+// Server Plugins -> Open frames the page with chim_embed=1; links of the page keep it, so no second set of menus appears.
+$embed = ($query['chim_embed'] ?? '') === '1';
 $allPromises = $selected !== '' ? $engine->promises($selected) : [];
 $promises = array_values(array_filter($allPromises, static function ($p) use ($showCompleted, $showFailed) {
     if (in_array($p['status'], ['open', 'offered'], true)) {
@@ -65,7 +72,7 @@ $promises = array_values(array_filter($allPromises, static function ($p) use ($s
 }));
 $hiddenCount = count($allPromises) - count($promises);
 /** Query string that keeps the selected tab and filters. */
-$qs = '?pt=' . rawurlencode($selected) . ($showCompleted ? '&completed=1' : '') . ($showFailed ? '&failed=1' : '');
+$qs = '?pt=' . rawurlencode($selected) . ($showCompleted ? '&completed=1' : '') . ($showFailed ? '&failed=1' : '') . ($embed ? '&chim_embed=1' : '');
 $initiatives = $selected !== '' ? $engine->recentInitiatives($selected, 20) : [];
 $party = $current !== '' ? $engine->party() : [];
 $state = $engine->state();
@@ -82,8 +89,7 @@ $tabName = static fn (string $id, bool $active): string => ($active ? 'Active Pl
   <p class="cpe-sub">Followers take the initiative, make plans with you and remember your promises. v<?= $h($context->version()) ?>.
     Settings are on Server Plugins (and in game under CHIM menu &gt; Plugins).</p>
 
-  <?php if ($message !== ''): ?><div class="cpe-msg cpe-ok"><?= $h($message) ?></div><?php endif; ?>
-  <?php if ($error !== ''): ?><div class="cpe-msg cpe-err"><?= $h($error) ?></div><?php endif; ?>
+  <div id="cpe-answer" class="cpe-msg" hidden></div>
 
   <section>
     <h2>Status</h2>
@@ -102,11 +108,12 @@ $tabName = static fn (string $id, bool $active): string => ($active ? 'Active Pl
     <p class="cpe-hint">One tab per CHIM playthrough. New promises go to the active one.</p>
     <div class="cpe-tabs">
       <?php foreach ($playthroughs as $pt): ?>
-        <a class="cpe-tab <?= $pt['id'] === $selected ? 'cpe-sel' : '' ?>" href="?pt=<?= $h(rawurlencode($pt['id'])) ?><?= $showCompleted ? '&amp;completed=1' : '' ?><?= $showFailed ? '&amp;failed=1' : '' ?>"><?= $h($tabName($pt['id'], $pt['active'])) ?></a>
+        <a class="cpe-tab <?= $pt['id'] === $selected ? 'cpe-sel' : '' ?>" href="?pt=<?= $h(rawurlencode($pt['id'])) ?><?= $showCompleted ? '&amp;completed=1' : '' ?><?= $showFailed ? '&amp;failed=1' : '' ?><?= $embed ? '&amp;chim_embed=1' : '' ?>"><?= $h($tabName($pt['id'], $pt['active'])) ?></a>
       <?php endforeach; ?>
     </div>
     <form method="get" class="cpe-inline">
       <input type="hidden" name="pt" value="<?= $h($selected) ?>">
+      <?php if ($embed): ?><input type="hidden" name="chim_embed" value="1"><?php endif; ?>
       <label><input type="checkbox" name="completed" value="1" <?= $showCompleted ? 'checked' : '' ?> onchange="this.form.submit()"> Show Completed</label>
       <label><input type="checkbox" name="failed" value="1" <?= $showFailed ? 'checked' : '' ?> onchange="this.form.submit()"> Show Failed</label>
       <?php if ($hiddenCount > 0): ?><span class="cpe-muted"><?= (int)$hiddenCount ?> hidden</span><?php endif; ?>
@@ -186,3 +193,42 @@ $tabName = static fn (string $id, bool $active): string => ($active ? 'Active Pl
     <div class="cpe-log"><?php if (!$logRows): ?><span class="cpe-muted">No log entries yet.</span><?php endif; ?><?php foreach ($logRows as $row): ?><div class="cpe-<?= $h($row['level']) ?>"><?= $h(substr((string)$row['created_at'], 0, 19) . ' ' . $row['message']) ?></div><?php endforeach; ?></div>
   </section>
 </div>
+<script>
+// Sends the page's forms as JSON with CHIM's X-Chim-Request marker, then reloads the page and shows the answer.
+(function () {
+  var shown = document.getElementById('cpe-answer');
+  try {
+    var last = JSON.parse(sessionStorage.getItem('cpe-answer') || 'null');
+    sessionStorage.removeItem('cpe-answer');
+    if (last && (last.message || last.error)) {
+      shown.textContent = last.error || last.message;
+      shown.className = 'cpe-msg ' + (last.error ? 'cpe-err' : 'cpe-ok');
+      shown.hidden = false;
+    }
+  } catch (e) {}
+  document.querySelectorAll('.cpe form[method="post"]').forEach(function (form) {
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var data = {};
+      new FormData(form).forEach(function (value, key) { data[key] = value; });
+      if (event.submitter && event.submitter.name) {
+        data[event.submitter.name] = event.submitter.value;
+      }
+      fetch(form.action, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Chim-Request': 'chim-promise-engine'},
+        body: JSON.stringify(data)
+      }).then(function (answer) {
+        return answer.json();
+      }).then(function (answer) {
+        try { sessionStorage.setItem('cpe-answer', JSON.stringify(answer)); } catch (e) {}
+        location.href = form.action;
+      }).catch(function () {
+        shown.textContent = 'The change could not be sent. Reload the page and try again.';
+        shown.className = 'cpe-msg cpe-err';
+        shown.hidden = false;
+      });
+    });
+  });
+})();
+</script>
