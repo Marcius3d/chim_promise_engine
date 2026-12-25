@@ -33,6 +33,13 @@ In CHIM's web UI open the *Plugin Manager*, find *CHIM - Promise Engine* and ins
 
 Then open CHIM's web UI → *Server Plugins* → *CHIM - Promise Engine* → *Plugin Page* to see promises and change settings.
 
+## CHIM
+
+The folder [chim4/](chim4/CHIM/Plugins/chim-promise-engine/README.md) holds a version for [CHIM](https://github.com/Dwemer-Dynamics/CHIM) (plugin API 1.0). It is optional and changes nothing in the version above.
+
+- **CHIM:** copy the contents of `chim4/` into one Mod Organizer or Vortex mod (it holds `CHIM/Plugins/chim-promise-engine/`). CHIM uploads and enables the plugin when the game connects. Settings: CHIM menu → *Plugins*, or *Server Plugins* in CHIM's web UI; promises are on the plugin's page and in the NPC editor's *Promises* tab.
+- **CHIM (Legacy):** install as described above, from the *Plugin Manager*.
+
 ## Requirements
 
 - A recent CHIM server (with *Playthrough Saves* for per-save tabs; older servers use a single "Default" tab).
