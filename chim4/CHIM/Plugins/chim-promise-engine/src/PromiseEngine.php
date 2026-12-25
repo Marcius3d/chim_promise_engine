@@ -527,9 +527,10 @@ final class PromiseEngine
     {
         $pt = $event->playthroughId;
         if ($event->eventType === 'location') {
-            $place = is_array($event->place) ? $event->place : [];
-            $this->checkArrival($pt, self::locationParts([$event->payload['name'] ?? '', $place['parentName'] ?? '', $place['town'] ?? '',
-                $event->payload['hold'] ?? '', $place['holdName'] ?? '']), $event->gamets);
+            // place is {parent, town, hold}, each {locationId, name} or null (GameEventRecordedEvent).
+            $name = static fn (string $key): string => is_array($event->place[$key] ?? null) ? (string)($event->place[$key]['name'] ?? '') : '';
+            $this->checkArrival($pt, self::locationParts([(string)($event->payload['name'] ?? ''), $name('parent'), $name('town'),
+                (string)($event->payload['hold'] ?? ''), $name('hold')]), $event->gamets);
             return;
         }
         if ($event->eventType === 'npc.action' || $event->eventType === 'player.action') {

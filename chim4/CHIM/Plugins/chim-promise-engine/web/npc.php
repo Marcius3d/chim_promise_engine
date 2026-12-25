@@ -30,7 +30,7 @@ $promises = $pt !== '' ? (new PromiseEngine($context))->promises($pt, $id) : [];
     <p class="cpe-muted"><?= $h($npc['name']) ?> has no promises in this playthrough yet.</p>
   <?php else: ?>
   <table>
-    <tr><th>Status</th><th>Promise</th><th>Place / target</th><th>Made</th></tr>
+    <tr><th>Status</th><th>Promise</th><th>Place / Target</th><th>Made</th></tr>
     <?php foreach ($promises as $p): ?>
     <tr>
       <td class="cpe-st-<?= $h($p['status']) ?>"><?= $h(PromiseEngine::STATUSES[$p['status']] ?? $p['status']) ?></td>

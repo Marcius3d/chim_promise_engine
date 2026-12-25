@@ -75,7 +75,7 @@ $cooldownLeft = max(0, $lastTs + $engine->int('global_cooldown_minutes') * 60 - 
 $logRows = $engine->logRows(150);
 $weights = $engine->lensWeights(true);
 $weightTotal = array_sum($weights);
-$tabName = static fn (string $id, bool $active): string => ($active ? 'Active playthrough' : 'Playthrough ' . substr($id, 0, 8));
+$tabName = static fn (string $id, bool $active): string => ($active ? 'Active Playthrough' : 'Playthrough ' . substr($id, 0, 8));
 ?>
 <link rel="stylesheet" href="<?= $h($web->baseUrl) ?>style.css">
 <div class="cpe">
@@ -117,7 +117,7 @@ $tabName = static fn (string $id, bool $active): string => ($active ? 'Active pl
       <p class="cpe-muted"><?= $allPromises ? 'Nothing to show with these filters.' : 'No promises in this playthrough yet. When a follower suggests something and you agree, it appears here.' ?></p>
     <?php else: ?>
     <table>
-      <tr><th>Status</th><th>Follower</th><th>Promise</th><th>Place / target</th><th>Made</th><th></th></tr>
+      <tr><th>Status</th><th>Follower</th><th>Promise</th><th>Place / Target</th><th>Made</th><th></th></tr>
       <?php foreach ($promises as $p): ?>
       <tr>
         <td class="cpe-st-<?= $h($p['status']) ?>"><?= $h(PromiseEngine::STATUSES[$p['status']] ?? $p['status']) ?></td>
