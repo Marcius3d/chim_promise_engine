@@ -53,17 +53,25 @@ final class PromiseEngine
         return $this->context->setting($name) === true;
     }
 
-    /** Cooldown clock, last location and prompt sizes; kept for every playthrough like the CHIM (Legacy) settings rows. */
+    /**
+     * Cooldown clock, last location and prompt sizes; kept for every playthrough like the CHIM (Legacy) settings rows.
+     * Each value is its own store key, so requests that run at the same time (combat events, quiet moments,
+     * recorded events) never overwrite each other's values.
+     */
     public function state(): array
     {
-        $state = $this->context->globalStore()->get('state', []);
-        return (is_array($state) ? $state : []) + ['last_initiative_ts' => 0, 'last_combat_ts' => 0, 'last_location_seen' => '',
-            'tokens_last_initiative' => 0, 'tokens_last_check' => 0];
+        $state = ['last_initiative_ts' => 0, 'last_combat_ts' => 0, 'last_location_seen' => '', 'tokens_last_initiative' => 0, 'tokens_last_check' => 0];
+        foreach ($state as $key => $default) {
+            $state[$key] = $this->context->globalStore()->get('state.' . $key, $default);
+        }
+        return $state;
     }
 
     public function setState(array $changes): void
     {
-        $this->context->globalStore()->set('state', array_replace($this->state(), $changes));
+        foreach ($changes as $key => $value) {
+            $this->context->globalStore()->set('state.' . $key, $value);
+        }
     }
 
     public function stats(): array
@@ -605,7 +613,8 @@ final class PromiseEngine
 
     /**
      * A place promise is kept the moment the player is there with that follower in the party.
-     * $parts: every name of the current place.
+     * $parts: every name of the current place. Returns how many reaction turns started; a kept promise whose
+     * turn could not start waits as react_pending.
      */
     public function checkArrival(string $pt, array $parts, int $gamets): int
     {
@@ -620,7 +629,7 @@ final class PromiseEngine
             $this->log('info', 'Location: ' . $seen . ' (waiting for: ' . implode(', ', array_unique(array_column($open, 'place'))) . ')');
         }
         $party = $this->party();
-        $kept = 0;
+        $started = 0;
         foreach ($open as $p) {
             if (!isset($party[(int)$p['npc_id']]) || !self::placeMatchesAny($p['place'], $parts)) {
                 continue;
@@ -635,10 +644,11 @@ final class PromiseEngine
             if ($this->on('notify_kept')) {
                 $this->notify('Promise kept: ' . $p['title']);
             }
-            $this->react($p, self::keptText($p['npc'], $this->playerName(), $p['title'], $p['place']));
-            $kept++;
+            if ($this->react($p, self::keptText($p['npc'], $this->playerName(), $p['title'], $p['place']))) {
+                $started++;
+            }
         }
-        return $kept;
+        return $started;
     }
 
     /**
