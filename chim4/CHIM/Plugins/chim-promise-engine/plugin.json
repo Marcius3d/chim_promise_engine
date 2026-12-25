@@ -18,6 +18,7 @@
     "game.event.received",
     "game.event.recorded",
     "dialogue.reply.completed",
+    "plugin.turn.completed",
     "save.loaded",
     "playthrough.deleted"
   ],

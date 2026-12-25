@@ -5,13 +5,13 @@
  * Port of the CHIM (Legacy) index.php without its settings form: CHIM draws the manifest settings on Server Plugins
  * and in the in-game Plugins window. chim runs this file with $web (PluginWebRequest) and $context, inside its page
  * shell. ?download=1 answers the diagnostic file as plain text instead. The page's forms are sent as JSON with
- * X-Chim-Request: chim-promise-engine and checked with CHIM's SameOriginRequest, so they work from any machine
- * that reaches the server and no other web site can send them.
+ * X-Chim-Request: chim-promise-engine, and the page checks that marker and the browser's Origin (or Referer) against
+ * the address the request came to. So they work from any machine that reaches the server, and no other web site
+ * can send them. The check is the page's own: CHIM's plugin API has no helper for it.
  */
 declare(strict_types=1);
 
 use ChimPromiseEngine\PromiseEngine;
-use Chim\Lib\SameOriginRequest;
 use Chim\Managers\PluginManager\Api\PluginContext;
 use Chim\Managers\PluginManager\Api\PluginWebRequest;
 
@@ -29,11 +29,46 @@ if (($query['download'] ?? '') === '1') {
     return;
 }
 
+/**
+ * True when a POST carries this page's X-Chim-Request marker and a JSON body, and its Origin (or else Referer) is the
+ * scheme, host and port the request came to. Works from any LAN address; it only stops other web sites.
+ */
+$sameOrigin = static function (array $server): bool {
+    if (($server['HTTP_X_CHIM_REQUEST'] ?? null) !== 'chim-promise-engine'
+        || strtolower(trim(explode(';', (string)($server['CONTENT_TYPE'] ?? ''))[0])) !== 'application/json') {
+        return false;
+    }
+    $site = $server['HTTP_SEC_FETCH_SITE'] ?? null;
+    if ($site !== null && $site !== 'same-origin') {
+        return false;
+    }
+    $originOf = static function (string $url): ?string {
+        $parts = parse_url($url);
+        if (!is_array($parts) || isset($parts['user']) || isset($parts['pass'])) {
+            return null;
+        }
+        $scheme = strtolower((string)($parts['scheme'] ?? ''));
+        $host = strtolower((string)($parts['host'] ?? ''));
+        if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
+            return null;
+        }
+        return $scheme . '://' . $host . ':' . ($parts['port'] ?? ($scheme === 'https' ? 443 : 80));
+    };
+    $host = $server['HTTP_HOST'] ?? null;
+    if (!is_string($host) || $host === '' || preg_match('/[\s\/\\\\?#@]/', $host) === 1) {
+        return false;
+    }
+    $https = strtolower((string)($server['HTTPS'] ?? ''));
+    $expected = $originOf(($https !== '' && $https !== 'off' ? 'https' : 'http') . '://' . $host);
+    $from = $server['HTTP_ORIGIN'] ?? $server['HTTP_REFERER'] ?? null;
+    return $expected !== null && is_string($from) && $originOf($from) === $expected;
+};
+
 if ($web->method() === 'POST') {
     // A form of this page only (the script at the end sends it): JSON answer {message} or {error}, never framed.
     $post = json_decode((string)$web->request->getBody(), true);
     header('Content-Type: application/json; charset=utf-8');
-    if (!is_array($post) || !SameOriginRequest::check($web->request->getServerParams(), 'chim-promise-engine')) {
+    if (!is_array($post) || !$sameOrigin($web->request->getServerParams())) {
         http_response_code(403);
         echo json_encode(['error' => 'This form can only be sent from this page.']);
         return;

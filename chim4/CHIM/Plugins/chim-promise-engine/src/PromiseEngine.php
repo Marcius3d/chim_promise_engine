@@ -14,6 +14,7 @@ use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\GameEventPayload;
 use Chim\Managers\PluginManager\Api\Payload\GameEventRecordedEvent;
 use Chim\Managers\PluginManager\Api\Payload\SaveEvent;
+use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\UnpromptedDecisionPayload;
 use Chim\Managers\PluginManager\Api\PluginContext;
 use Throwable;
@@ -506,8 +507,8 @@ final class PromiseEngine
 
     /**
      * Makes the follower react to a closed promise in a short plugin turn. When no turn can start now
-     * (no game, over the rate), the promise waits for the next quiet moment (close_reason react_pending).
-     * $moot: the kill target died by another hand.
+     * (no game, over the rate), or the started turn ends unspoken (onTurnCompleted), the promise waits for the
+     * next quiet moment (close_reason react_pending). $moot: the kill target died by another hand.
      */
     private function react(array $p, string $text, bool $moot = false): bool
     {
@@ -522,6 +523,23 @@ final class PromiseEngine
         $this->setState(['last_initiative_ts' => time()]);
         $this->log('info', "Reaction started: {$p['npc']}");
         return true;
+    }
+
+    /**
+     * A reaction turn the game cancelled, skipped or let expire (plugin.turn.completed): the promise waits for the
+     * next quiet moment again, within one game day. An initiative that ends unspoken is simply not said.
+     */
+    public function onTurnCompleted(TurnCompletedEvent $done): void
+    {
+        if ($done->status === TurnCompletedEvent::SPOKEN || $done->turnId === '') {
+            return;
+        }
+        foreach ($this->all('UPDATE ' . $this->table('promises') . " SET reaction_turn_id = '', "
+            . "close_reason = CASE WHEN status = 'impossible' THEN 'react_pending_moot' ELSE 'react_pending' END "
+            . "WHERE reaction_turn_id = ? AND reaction_text = '' AND status IN ('kept', 'impossible') RETURNING npc, title", [$done->turnId]) as $p) {
+            $this->log('debug', "Reaction of {$p['npc']} ended unspoken ({$done->status}" . ($done->reason !== null ? ", {$done->reason}" : '')
+                . "), waits for a quiet moment: {$p['title']}");
+        }
     }
 
     private function notify(string $text): void
@@ -676,31 +694,45 @@ final class PromiseEngine
             return;
         }
         $line = trim((string)($event->payload['text'] ?? '')) ?: ($killer !== '' ? "{$killer} killed {$victim}" : "{$victim} died");
-        $stored = $this->exec('INSERT INTO ' . $this->table('deaths') . ' (event_id, playthrough_id, gamets, victim, killer, by_player, line) VALUES (?, ?, ?, ?, ?, '
-            . ($byPlayer ? 'TRUE' : 'FALSE') . ', ?) ON CONFLICT (event_id) DO NOTHING',
-            [$event->eventId, $pt, $event->gamets, mb_substr($victim, 0, 200), mb_substr($killer, 0, 200), mb_substr($line, 0, 500)]);
-        if ($stored === 0) {
-            return; // a second delivery of the same event
-        }
         $party = $this->party();
-        foreach ($this->all('SELECT id, npc, npc_id, title, kind, target, agreed_gamets, close_reason FROM ' . $this->table('promises')
-            . " WHERE playthrough_id = ? AND status = 'open' AND agreed_gamets <= ? ORDER BY id", [$pt, $event->gamets]) as $p) {
-            if (self::nameIn($p['npc'], $victim)) {
-                $this->exec('UPDATE ' . $this->table('promises') . " SET status = 'impossible', close_reason = 'follower died', resolved_at = CURRENT_TIMESTAMP, resolved_gamets = ? WHERE id = ?",
-                    [$event->gamets, (int)$p['id']]);
+        // The death row (the "already handled" marker), the promises it closes and the counters are written in one
+        // transaction: when a statement fails, nothing is kept and the retried delivery does the whole job.
+        $closed = $this->context->database()->transactional(function () use ($event, $pt, $victim, $killer, $byPlayer, $line, $party): ?array {
+            $stored = $this->exec('INSERT INTO ' . $this->table('deaths') . ' (event_id, playthrough_id, gamets, victim, killer, by_player, line) VALUES (?, ?, ?, ?, ?, '
+                . ($byPlayer ? 'TRUE' : 'FALSE') . ', ?) ON CONFLICT (event_id) DO NOTHING',
+                [$event->eventId, $pt, $event->gamets, mb_substr($victim, 0, 200), mb_substr($killer, 0, 200), mb_substr($line, 0, 500)]);
+            if ($stored === 0) {
+                return null; // a second delivery of the same event
+            }
+            $closed = [];
+            foreach ($this->all('SELECT id, npc, npc_id, title, kind, target, agreed_gamets, close_reason FROM ' . $this->table('promises')
+                . " WHERE playthrough_id = ? AND status = 'open' AND agreed_gamets <= ? ORDER BY id", [$pt, $event->gamets]) as $p) {
+                if (self::nameIn($p['npc'], $victim)) {
+                    $this->exec('UPDATE ' . $this->table('promises') . " SET status = 'impossible', close_reason = 'follower died', resolved_at = CURRENT_TIMESTAMP, resolved_gamets = ? WHERE id = ?",
+                        [$event->gamets, (int)$p['id']]);
+                    $closed[] = [$p, null];
+                    continue;
+                }
+                if ($p['kind'] !== 'kill' || trim($p['target']) === '' || !self::nameIn($p['target'], $victim)) {
+                    continue;
+                }
+                $kept = $byPlayer || self::nameIn($p['npc'], $killer);
+                foreach ($party as $member) {
+                    $kept = $kept || self::nameIn($member, $killer);
+                }
+                $this->exec('UPDATE ' . $this->table('promises') . ' SET status = ?, close_reason = ?, resolved_at = CURRENT_TIMESTAMP, resolved_gamets = ? WHERE id = ?',
+                    [$kept ? 'kept' : 'impossible', $kept ? '' : 'died by another hand', $event->gamets, (int)$p['id']]);
+                $this->increment($kept ? 'kept' : 'moot');
+                $closed[] = [$p, $kept];
+            }
+            return $closed;
+        });
+        // Log, notices and reactions only after the commit: they are not undone by a rollback.
+        foreach ($closed ?? [] as [$p, $kept]) {
+            if ($kept === null) {
                 $this->log('info', "Promise closed, {$p['npc']} died: {$p['title']}");
                 continue;
             }
-            if ($p['kind'] !== 'kill' || trim($p['target']) === '' || !self::nameIn($p['target'], $victim)) {
-                continue;
-            }
-            $kept = $byPlayer || self::nameIn($p['npc'], $killer);
-            foreach ($party as $member) {
-                $kept = $kept || self::nameIn($member, $killer);
-            }
-            $this->exec('UPDATE ' . $this->table('promises') . ' SET status = ?, close_reason = ?, resolved_at = CURRENT_TIMESTAMP, resolved_gamets = ? WHERE id = ?',
-                [$kept ? 'kept' : 'impossible', $kept ? '' : 'died by another hand', $event->gamets, (int)$p['id']]);
-            $this->increment($kept ? 'kept' : 'moot');
             $this->log('info', ($kept ? 'Promise kept' : 'Promise can no longer be kept') . ": {$p['npc']} - {$p['title']} ({$line})");
             if ($this->on('notify_kept')) {
                 $this->notify(($kept ? 'Promise kept: ' : 'Promise can no longer be kept: ') . $p['title']);
@@ -756,8 +788,8 @@ final class PromiseEngine
         if (!$offer || $answer === '') {
             return null;
         }
-        // Each player line is checked once, even when the event is delivered twice.
-        if ($this->exec('UPDATE ' . $this->table('promises') . ' SET answer_event_id = ? WHERE id = ? AND answer_event_id < ?', [$eventId, (int)$offer['id'], $eventId]) === 0) {
+        // Each player line is checked once, even when the event is delivered twice (answerOnce() writes the marker).
+        if ((int)$offer['answer_event_id'] >= $eventId) {
             return null;
         }
         $result = $this->classify($offer['npc'], $this->playerName(), $offer['offer_text'], $answer);
@@ -806,16 +838,23 @@ final class PromiseEngine
             if ($status === 'open' && ($targetNpc['isEssential'] ?? false) === true) {
                 $reason = 'essential now (cannot die until the game allows it)';
             }
-            $this->exec('UPDATE ' . $this->table('promises') . ' SET status = ?, title = ?, place = ?, target = ?, kind = ?, is_unique = ' . ($unique ? 'TRUE' : 'FALSE')
-                . ', subject = ?, close_reason = ?, player_answer = ?, agreed_at = CURRENT_TIMESTAMP, agreed_gamets = ?, resolved_at = ' . ($status === 'open' ? 'NULL' : 'CURRENT_TIMESTAMP')
-                . ' WHERE id = ?',
-                [$status, mb_substr($title, 0, 200), mb_substr($place, 0, 200), mb_substr($target, 0, 200), $kind, mb_substr($subject, 0, 300),
-                    $reason, mb_substr($answer, 0, 1000), $gamets, (int)$offer['id']]);
+            $written = $this->answerOnce($offer, $eventId, function () use ($status, $title, $place, $target, $kind, $unique, $subject, $reason, $answer, $gamets, $offer): void {
+                $this->exec('UPDATE ' . $this->table('promises') . ' SET status = ?, title = ?, place = ?, target = ?, kind = ?, is_unique = ' . ($unique ? 'TRUE' : 'FALSE')
+                    . ', subject = ?, close_reason = ?, player_answer = ?, agreed_at = CURRENT_TIMESTAMP, agreed_gamets = ?, resolved_at = ' . ($status === 'open' ? 'NULL' : 'CURRENT_TIMESTAMP')
+                    . ' WHERE id = ?',
+                    [$status, mb_substr($title, 0, 200), mb_substr($place, 0, 200), mb_substr($target, 0, 200), $kind, mb_substr($subject, 0, 300),
+                        $reason, mb_substr($answer, 0, 1000), $gamets, (int)$offer['id']]);
+                if ($status === 'open') {
+                    $this->increment('agreed');
+                }
+            });
+            if (!$written) {
+                return null;
+            }
             if ($status !== 'open') {
                 $this->log('info', "Agreed, but not stored as a promise ({$reason}): {$offer['npc']} - {$title}");
                 return $status;
             }
-            $this->increment('agreed');
             $this->log('info', "Promise made ({$source}, {$kind}" . ($unique ? ', unique' : '') . "): {$offer['npc']} - {$title}"
                 . ($kind === 'kill' ? " (target {$target})" : ($place !== '' ? " @ {$place}" : '')));
             if ($this->on('notify_remember')) {
@@ -829,18 +868,43 @@ final class PromiseEngine
             $dTitle = mb_substr(trim((string)($result['title'] ?? '')), 0, 200);
             $dTarget = mb_substr(trim((string)($result['target'] ?? '')), 0, 200);
             $dPlace = mb_substr(trim((string)($result['place'] ?? '')), 0, 200);
-            $this->exec('UPDATE ' . $this->table('promises') . " SET status = 'declined', player_answer = ?, title = ?, kind = ?, target = ?, place = ?, subject = ?, "
-                . 'resolved_at = CURRENT_TIMESTAMP WHERE id = ?',
-                [mb_substr($answer, 0, 1000), $dTitle, $dKind, $dTarget, $dPlace, $dTitle !== '' ? self::subject($dKind, $dTarget, $dPlace, $dTitle) : '', (int)$offer['id']]);
-            $this->increment('declined');
+            $written = $this->answerOnce($offer, $eventId, function () use ($answer, $dTitle, $dKind, $dTarget, $dPlace, $offer): void {
+                $this->exec('UPDATE ' . $this->table('promises') . " SET status = 'declined', player_answer = ?, title = ?, kind = ?, target = ?, place = ?, subject = ?, "
+                    . 'resolved_at = CURRENT_TIMESTAMP WHERE id = ?',
+                    [mb_substr($answer, 0, 1000), $dTitle, $dKind, $dTarget, $dPlace, $dTitle !== '' ? self::subject($dKind, $dTarget, $dPlace, $dTitle) : '', (int)$offer['id']]);
+                $this->increment('declined');
+            });
+            if (!$written) {
+                return null;
+            }
             $this->log('info', "Offer declined ({$source}): {$offer['npc']}");
             return 'declined';
         }
         $tries = (int)$offer['tries'] + 1;
-        $this->exec('UPDATE ' . $this->table('promises') . ' SET tries = ?' . ($tries >= 2 ? ", status = 'expired', resolved_at = CURRENT_TIMESTAMP" : '') . ' WHERE id = ?',
-            [$tries, (int)$offer['id']]);
+        $written = $this->answerOnce($offer, $eventId, function () use ($tries, $offer): void {
+            $this->exec('UPDATE ' . $this->table('promises') . ' SET tries = ?' . ($tries >= 2 ? ", status = 'expired', resolved_at = CURRENT_TIMESTAMP" : '') . ' WHERE id = ?',
+                [$tries, (int)$offer['id']]);
+        });
+        if (!$written) {
+            return null;
+        }
         $this->log('debug', "Answer unclear ({$source}, try {$tries}): " . mb_substr($answer, 0, 120));
         return 'unclear';
+    }
+
+    /**
+     * Writes the player's line as answered ($eventId) together with $write, in one transaction: a run that fails
+     * keeps nothing, so the retried delivery checks the line again. False when another delivery already did.
+     */
+    private function answerOnce(array $offer, int $eventId, callable $write): bool
+    {
+        return $this->context->database()->transactional(function () use ($offer, $eventId, $write): bool {
+            if ($this->exec('UPDATE ' . $this->table('promises') . ' SET answer_event_id = ? WHERE id = ? AND answer_event_id < ?', [$eventId, (int)$offer['id'], $eventId]) === 0) {
+                return false;
+            }
+            $write();
+            return true;
+        });
     }
 
     /** Did someone named $target die in this playthrough (a death CHIM recorded)? */

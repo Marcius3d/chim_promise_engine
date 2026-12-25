@@ -35,9 +35,9 @@ Then open CHIM's web UI → *Server Plugins* → *CHIM - Promise Engine* → *Pl
 
 ## CHIM
 
-The folder [chim4/](chim4/CHIM/Plugins/chim-promise-engine/README.md) holds a version for [CHIM](https://github.com/Dwemer-Dynamics/CHIM) (plugin API 1.0). It is optional and changes nothing in the version above.
+The folder [chim4/](https://github.com/Marcius3d/chim_promise_engine/tree/main/chim4/CHIM/Plugins/chim-promise-engine) of the GitHub repository holds a version for [CHIM](https://github.com/Dwemer-Dynamics/CHIM) (plugin API 1.0). It is optional and changes nothing in the version above. The CHIM (Legacy) packages do not contain it, and no release contains it yet.
 
-- **CHIM:** copy the contents of `chim4/` into one Mod Organizer or Vortex mod (it holds `CHIM/Plugins/chim-promise-engine/`). CHIM uploads and enables the plugin when the game connects. Settings: CHIM menu → *Plugins*, or *Server Plugins* in CHIM's web UI; promises are on the plugin's page and in the NPC editor's *Promises* tab.
+- **CHIM:** download the repository (*Code* → *Download ZIP*) and copy the contents of its `chim4/` folder into one Mod Organizer or Vortex mod (it holds `CHIM/Plugins/chim-promise-engine/`). CHIM uploads and enables the plugin when the game connects. Settings: CHIM menu → *Plugins*, or *Server Plugins* in CHIM's web UI; promises are on the plugin's page and in the NPC editor's *Promises* tab.
 - **CHIM (Legacy):** install as described above, from the *Plugin Manager*.
 
 ## Requirements

@@ -41,9 +41,26 @@ Read-only route: `GET /api/v1/plugin/chim-promise-engine/promises` (promises of 
   for every promise the death closes. The game
   plays it when nobody else is speaking. The CHIM (Legacy) version did this for one promise per death and closed
   the rest in later quiet moments, where the notice came after the reaction line.
+- **A reaction that is not spoken waits.** When no turn can start, or the game cancels, skips or lets the turn expire
+  (`plugin.turn.completed`), the follower reacts in a later quiet moment, within one game day.
 - **Saved data does not move over.** Promises made with the CHIM (Legacy) version stay on that server.
 
 ## Install
 
-Copy the `chim4` folder's contents into one MO2 or Vortex mod, so the game sees `Data/CHIM/Plugins/chim-promise-engine/`.
-CHIM uploads and enables it when the game connects. Settings: CHIM menu > Plugins, or Server Plugins in CHIM's web UI.
+No release contains the CHIM version yet, so install it from this folder:
+
+1. Download the repository (*Code* > *Download ZIP*) and unpack it.
+2. Copy the contents of its `chim4` folder into one MO2 or Vortex mod, so the game sees `Data/CHIM/Plugins/chim-promise-engine/`.
+3. Start the game. CHIM uploads and enables the plugin when the game connects.
+
+Settings: CHIM menu > Plugins, or Server Plugins in CHIM's web UI.
+
+## Releases
+
+CHIM's Server Plugins reads this repository's latest GitHub release (from `homepage` in `plugin.json`) for the
+card's *Latest* tag, *Download* button and *Update available* badge. Until a release ships the CHIM version, it can
+show the latest CHIM (Legacy) release as an update. CHIM players keep installing from this folder until then.
+
+To release the CHIM version: raise `version` in `plugin.json` with the other version files, attach a zip that holds
+`CHIM/Plugins/chim-promise-engine/` at its root, and only after that release add the GitHub topic `chim4-plugin`
+(it lists the repository in CHIM's plugin browser).
